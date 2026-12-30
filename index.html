@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Agenda Natália Rodrigues — gestão de salão: agenda, comandas, clientes, estoque, pacotes, financeiro, comissões e relatórios.">
+<title>Agenda Natália Rodrigues</title>
+<link rel="stylesheet" href="css/styles.css">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+</head>
+<body>
+<a class="skip" href="#main">Pular para o conteúdo</a>
+<div id="app" class="app">
+  <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
+    <div class="brand">
+      <img class="brand-logo" src="assets/logo-natalia-rodrigues.webp" alt="Logomarca Natalia Rodrigues Mega Hair em dourado sobre fundo preto">
+      <div class="brand-caption">
+        <strong>Agenda Natália Rodrigues</strong>
+        <small id="brandUnit">Espaço de Beleza · Lorena</small>
+      </div>
+    </div>
+    <nav id="nav" aria-label="Seções do sistema"></nav>
+    <div class="side-note">
+      <strong>Versão local</strong>
+      <p>Os dados ficam salvos somente neste navegador. Faça backup em Configurações.</p>
+    </div>
+  </aside>
+  <div class="shell">
+    <header class="topbar">
+      <button class="icon-btn only-mobile" id="menuBtn" aria-label="Abrir menu" aria-expanded="false">☰</button>
+      <div class="top-title">
+        <h1 id="pageTitle">Início</h1>
+        <p id="pageSub">Visão geral do salão</p>
+      </div>
+      <div class="top-actions">
+        <span class="badge-local" title="Sem sincronização entre aparelhos nesta versão">● Dados locais</span>
+        <button class="btn btn-ghost" data-goto="agenda">+ Agendamento</button>
+        <button class="btn btn-primary" data-goto="vendas">+ Comanda</button>
+      </div>
+    </header>
+    <main id="main" class="main" tabindex="-1"></main>
+    <footer class="footer">Agenda Natália Rodrigues · Espaço de Beleza — Lorena · Versão local demonstrativa (dados fictícios de exemplo)</footer>
+  </div>
+</div>
+<div id="modalRoot"></div>
+<div id="toastRoot" aria-live="polite"></div>
+<script src="js/app.js"></script>
+</body>
+</html>
