@@ -350,11 +350,12 @@ function setAuthMode(mode) {
     login: ['Entre com seu e-mail e senha.', 'Entrar', true, false],
     forgot: ['Informe seu e-mail para receber o link de redefinição de senha.', 'Enviar link', false, false],
     first: ['Primeiro acesso: informe o e-mail cadastrado pela administração para criar sua senha.', 'Enviar link de acesso', false, false],
-    reset: ['Defina sua nova senha para concluir o acesso.', 'Salvar nova senha', true, true]
+    reset: ['Bem-vinda(o) à Agenda Natália Rodrigues! Crie sua senha de acesso para entrar.', 'Criar senha e entrar', true, true]
   }[mode];
   $('#authSub').textContent = conf[0];
   $('#authSubmit').textContent = conf[1];
   $('#authPasswordField').hidden = !conf[2];
+  $('#authEmailField').hidden = mode === 'reset';
   $('#authPassword2Field').hidden = !conf[3];
   $('#authPassword').autocomplete = mode === 'reset' ? 'new-password' : 'current-password';
   $('#authBack').hidden = mode === 'login';
@@ -1073,7 +1074,7 @@ SCREENS.agenda = async function () {
     })).join('')}</div>`
     : '<div class="empty"><strong>Nada neste dia</strong>Sem agendamentos nem comandas. Use + Adicionar para marcar um horário.</div>';
   } else {
-    const profs = S.ref.professionals.filter(p => p.active &&
+    const profs = S.ref.professionals.filter(p => p.active && p.has_schedule !== false &&
       (!f.professional_id || p.id === f.professional_id));
     const cols = saleEntries.some(v => !v.professional_id) && !f.professional_id
       ? profs.concat([{ id: null, name: 'Sem profissional' }]) : profs;
@@ -1173,7 +1174,7 @@ function appointmentEditor(existing, preset) {
       { key: 'service_id', label: 'Serviço', type: 'select', allowEmpty: true,
         options: S.ref.services.map(s => [s.id, `${s.name} · ${s.duration_minutes} min`]) },
       { key: 'professional_id', label: 'Profissional', type: 'select', required: true,
-        options: S.ref.professionals.filter(p => p.active).map(p => [p.id, p.name]) },
+        options: S.ref.professionals.filter(p => p.active && p.has_schedule !== false).map(p => [p.id, p.name]) },
       { key: 'starts_at', label: 'Início', type: 'datetime', required: true },
       { key: 'status', label: 'Status', type: 'select', options: Object.entries(APPT_STATUS) },
       { key: 'notes', label: 'Observação', type: 'textarea' }
@@ -2459,7 +2460,7 @@ function init() {
     if (location.hash === '#agendar') { renderBooking(); return true; }
     return false;
   };
-  window.addEventListener('hashchange', () => { if (!route() && !S.user) { showView('auth'); setAuthMode('login'); } });
+  window.addEventListener('hashchange', () => { if (!route() && !S.user && authMode !== 'reset') { showView('auth'); setAuthMode('login'); } });
   if (route()) return;
   if (!sb) { showView('auth'); setAuthMode('login'); return; }
   // Link de convite/recuperação: a sessão chega com evento de recuperação.
