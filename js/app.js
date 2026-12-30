@@ -977,7 +977,7 @@ SCREENS.agenda = async function () {
     q(sb.from('online_booking_requests').select('*, services(name), professionals(name)')
       .eq('unit_id', unitId()).eq('status', 'pending').order('desired_starts_at')),
     q(sb.from('sales')
-      .select('id,status,opened_at,total_amount,notes,clients(name),sale_items(description,professional_id)')
+      .select('id,status,opened_at,total_amount,notes,client_id,clients(name),sale_items(description,professional_id)')
       .eq('unit_id', unitId()).is('deleted_at', null)
       .gte('opened_at', day + 'T00:00:00').lte('opened_at', day + 'T23:59:59')
       .order('opened_at').limit(500))
@@ -989,19 +989,29 @@ SCREENS.agenda = async function () {
     const items = v.sale_items || [];
     const profItem = items.find(i => i.professional_id);
     const noteName = /^Cliente Corthy: (.+)$/.exec(v.notes || '');
+    const client = (v.clients && v.clients.name) || (noteName && noteName[1]) || 'Cliente';
+    const norm = t => (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+    const match = appts.find(a => (v.client_id && a.client_id === v.client_id) ||
+      norm(apptClientName(a)) === norm(client));
+    const opened = new Date(v.opened_at);
+    const realTime = !(opened.getHours() === 12 && opened.getMinutes() === 0);
     return {
       id: v.id, status: v.status,
-      professional_id: profItem ? profItem.professional_id : null,
-      client: (v.clients && v.clients.name) || (noteName && noteName[1]) || 'Cliente',
+      professional_id: profItem ? profItem.professional_id : (match && match.professional_id) || null,
+      client,
       items: items.map(i => i.description).join(', '),
-      total: v.total_amount
+      total: v.total_amount,
+      appt_id: match ? match.id : null,
+      hour: match ? new Date(match.starts_at).getHours() : (realTime ? opened.getHours() : null),
+      time: match ? fmtTime(match.starts_at) : (realTime ? fmtTime(v.opened_at) : null)
     };
   }).filter(v => !f.professional_id || v.professional_id === f.professional_id);
   const saleChip = v => v.status === 'open'
     ? '<span class="chip warn">Comanda aberta</span>'
     : v.status === 'completed' ? '<span class="chip ok">Concluída</span>'
     : chipFor(v.status, SALE_STATUS);
-  const visible = appts.filter(a =>
+  const matchedAppts = new Set(saleEntries.map(v => v.appt_id).filter(Boolean));
+  const visible = appts.filter(a => !matchedAppts.has(a.id) &&
     (!f.professional_id || a.professional_id === f.professional_id) &&
     (!f.status || a.status === f.status) &&
     (f.show_cancelled || !['cancelled', 'no_show'].includes(a.status)));
@@ -1067,7 +1077,7 @@ SCREENS.agenda = async function () {
     })).join('')}${saleEntries.map(v => cardHtml({
       avatar: initials(v.client),
       title: v.client,
-      sub: v.items || 'Comanda',
+      sub: `${v.time ? v.time + ' · ' : ''}${v.items || 'Comanda'}`,
       value: money(v.total),
       chip: saleChip(v),
       attrs: `data-sale="${v.id}"`
@@ -1087,20 +1097,24 @@ SCREENS.agenda = async function () {
       style="grid-template-columns:52px repeat(${cols.length},minmax(150px,1fr))">
       <div class="gh"></div>${cols.map(p =>
         `<div class="gh" ${p.color ? `style="box-shadow:inset 0 -3px 0 ${esc(p.color)}"` : ''}>${esc(p.name)}</div>`).join('')}
-      <div class="gt">Comandas</div>${cols.map(p => {
-        const cell = saleEntries.filter(v => v.professional_id === p.id);
+      ${saleEntries.some(v => v.hour === null) ? `<div class="gt">Comandas</div>${cols.map(p => {
+        const cell = saleEntries.filter(v => v.professional_id === p.id && v.hour === null);
         return `<div class="gc">${cell.map(v => `<button class="appt sale-${v.status}" data-sale="${v.id}">
           <strong>${esc(v.client)}</strong>
           ${esc(v.items || 'Comanda')} · ${money(v.total)}<br>
           ${v.status === 'open' ? '🟠 Aberta' : v.status === 'completed' ? '🟢 Concluída' : esc(SALE_STATUS[v.status] || v.status)}</button>`).join('')}</div>`;
-      }).join('')}
+      }).join('')}` : ''}
       ${hours.map(h => `<div class="gt">${String(h).padStart(2, '0')}:00</div>` + cols.map(p => {
         const cell = visible.filter(a => a.professional_id === p.id &&
           new Date(a.starts_at).getHours() === h);
         const hh = String(h).padStart(2, '0') + ':00';
+        const salesCell = saleEntries.filter(v => v.professional_id === p.id && v.hour === h);
         return `<div class="gc">${cell.map(a => `<button class="appt st-${a.status}" data-appt="${a.id}">
           <strong>${fmtTime(a.starts_at)} ${esc(apptClientName(a))}</strong>
-          ${esc((a.services && a.services.name) || '')}</button>`).join('')}${!cell.length && canOperate() && p.id
+          ${esc((a.services && a.services.name) || '')}</button>`).join('')}${salesCell.map(v => `<button class="appt sale-${v.status}" data-sale="${v.id}">
+          <strong>${v.time ? esc(v.time) + ' ' : ''}${esc(v.client)}</strong>
+          ${esc(v.items || 'Comanda')} · ${money(v.total)}<br>
+          ${v.status === 'open' ? '🟠 Aberta' : v.status === 'completed' ? '🟢 Concluída' : esc(SALE_STATUS[v.status] || v.status)}</button>`).join('')}${!cell.length && !salesCell.length && canOperate() && p.id
           ? `<button class="slot-empty" data-slot="${p.id}|${hh}" aria-label="Agendar ${esc(p.name)} às ${hh}">${hh}</button>` : ''}</div>`;
       }).join('')).join('')}
     </div></div>`
