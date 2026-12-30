@@ -85,7 +85,7 @@ test('frontend fala com tabelas/views/funções reais do schema', () => {
 
 test('sem localStorage como fonte de verdade e sem dados fictícios', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
-  assert.ok(!src.includes('localStorage'), 'não deve usar localStorage');
+  assert.ok(!/localStorage\.(getItem|setItem)\(\s*'(?!anr-theme)/.test(src), 'localStorage só para preferência de tema');
   assert.ok(!/Cliente Exemplo|90000-/.test(src), 'não deve conter dados fictícios');
 });
 

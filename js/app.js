@@ -2445,7 +2445,21 @@ SCREENS.sobre = async function () {
 };
 
 /* ================= Inicialização ================= */
+function initTheme() {
+  const btn = $('#themeToggle');
+  if (!btn || !document.documentElement) return;
+  const paint = () => { btn.querySelector('.knob').textContent =
+    document.documentElement.dataset.theme === 'light' ? '☀' : '☾'; };
+  paint();
+  btn.onclick = () => {
+    const light = document.documentElement.dataset.theme !== 'light';
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    try { localStorage.setItem('anr-theme', light ? 'light' : 'dark'); } catch (e) {}
+    paint();
+  };
+}
 function init() {
+  initTheme();
   $('#authForm').addEventListener('submit', handleAuth);
   $('#authForgot').onclick = () => setAuthMode('forgot');
   $('#authFirst').onclick = () => setAuthMode('first');

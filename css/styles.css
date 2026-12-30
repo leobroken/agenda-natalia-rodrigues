@@ -234,3 +234,22 @@ tr:last-child td{border-bottom:0}
 .appt.sale-open{background:#33270f;border-color:#f08c1e}
 .appt.sale-completed{background:#12301e;border-color:#37b96a}
 .appt.sale-cancelled{background:#26262c;border-color:#55504a;opacity:.8}
+
+/* ---------- Tema claro ---------- */
+html[data-theme="light"]{
+  --bg:#f6f1e7; --bg2:#efe7d8; --surface:#fffdf8; --surface2:#f3ecdd;
+  --line:#ddd2bc; --gold:#a07c2c; --gold2:#8a6d33; --gold-dark:#c9a45c;
+  --text:#26221a; --muted:#5c5648; --faint:#7d7666;
+  --shadow:0 18px 50px rgba(90,70,30,.18);
+}
+html[data-theme="light"] .topbar{background:linear-gradient(180deg,#fff8ea,#f3ecdd)}
+html[data-theme="light"] .auth-view{background:radial-gradient(900px 500px at 50% -10%,#f3e3bd 0%,var(--bg) 60%)}
+html[data-theme="light"] .scrim{background:rgba(60,50,30,.45)}
+html[data-theme="light"] input,html[data-theme="light"] select,html[data-theme="light"] textarea{background:#fff}
+.theme-toggle{position:relative;width:44px;height:24px;flex:0 0 44px;border-radius:999px;
+  border:1px solid var(--gold-dark);background:var(--surface2);padding:0}
+.theme-toggle .knob{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;
+  background:linear-gradient(180deg,var(--gold2),var(--gold));transition:left .2s ease;
+  display:flex;align-items:center;justify-content:center;font-size:11px;color:#1a1407}
+html[data-theme="light"] .theme-toggle .knob{left:22px}
+.auth-theme{position:fixed;top:12px;right:12px;z-index:5}
