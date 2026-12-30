@@ -1,0 +1,16 @@
+project_id = "agenda-natalia-rodrigues"
+
+[api]
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[auth]
+site_url = "https://leobroken.github.io/agenda-natalia-rodrigues/"
+additional_redirect_urls = ["https://leobroken.github.io/agenda-natalia-rodrigues/"]
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = false
