@@ -105,8 +105,8 @@ const tick = () => new Promise(r => setTimeout(r, 30));
     pos = i;
   }
   assert.ok(!nav.includes('Marketing'), 'sem módulo Marketing');
-  assert.ok(reg['#main'].innerHTML.includes('Abertas'), 'abas de Vendas renderizadas');
-  console.log('ok - com sessão renderiza menu exato (19 itens) e tela de Vendas');
+  assert.ok(reg['#main'].innerHTML.includes('Calendário'), 'abre direto na Agenda');
+  console.log('ok - com sessão renderiza menu exato (19 itens) e abre na Agenda');
 
   // 3) Agendamento público com online desativado: aviso claro, sem formulário.
   reg = runApp({ session: null, hash: '#agendar' });

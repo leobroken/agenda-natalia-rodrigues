@@ -138,7 +138,7 @@ const sb = (configured && window.supabase)
 
 const S = {
   user: null, profile: null, membership: null, unit: null,
-  section: 'vendas', ref: {}, // dados de referência da unidade
+  section: 'agenda', ref: {}, // dados de referência da unidade
   agendaDate: toDateInput(new Date()), agendaMode: 'grade',
   salesTab: 'open', salesFrom: '', salesTo: ''
 };
@@ -416,7 +416,7 @@ async function bootSession() {
     await loadRefs();
     showView('app');
     renderNav();
-    go(S.section || 'vendas');
+    go(S.section || 'agenda');
   } catch (e) {
     showView('auth'); setAuthMode('login');
     authNotice('Não foi possível carregar seu acesso: ' + esc(e.message || e), 'error');
@@ -1012,13 +1012,13 @@ SCREENS.agenda = async function () {
         <span class="nav-ico">✉</span>${esc(r.client_name)} · ${esc((r.services && r.services.name) || 'Serviço')} · ${fmtDateTime(r.desired_starts_at)}</button>`).join('')}</div></div>` : ''}
     <div class="agenda-head">
       <button class="btn btn-sm" id="dayPrev" aria-label="Dia anterior">‹</button>
-      <div class="date-label">${esc(dateLabel)}</div>
+      <button class="date-label" id="dateLabelBtn" type="button">${esc(dateLabel)}</button>
       <button class="btn btn-sm" id="dayNext" aria-label="Próximo dia">›</button>
     </div>
     <div class="toolbar">
       <button class="btn btn-sm" id="dayToday">Hoje</button>
       <button class="btn btn-sm" id="dayCalendar">Calendário</button>
-      <input type="date" id="dayPick" value="${day}" style="width:auto" aria-label="Escolher dia">
+      <button class="btn btn-sm" id="dayPick" type="button" aria-label="Escolher dia">${day.slice(8,10)}/${day.slice(5,7)}/${day.slice(0,4)}</button>
       <button class="btn btn-sm" id="agendaFilterBtn">Filtrar</button>
       <span class="grow"></span>
       <button class="btn btn-sm ${S.agendaMode === 'grade' ? 'btn-gold' : ''}" id="modeGrid">Grade</button>
@@ -1031,10 +1031,12 @@ SCREENS.agenda = async function () {
   $('#dayPrev').onclick = () => shift(-1);
   $('#dayNext').onclick = () => shift(1);
   $('#dayToday').onclick = () => { S.agendaDate = toDateInput(new Date()); SCREENS.agenda(); };
-  $('#dayPick').onchange = e => { if (e.target.value) { S.agendaDate = e.target.value; SCREENS.agenda(); } };
-  $('#dayCalendar').onclick = () => calendarSheet(day, picked => {
+  const openCal = () => calendarSheet(day, picked => {
     S.agendaDate = picked; SCREENS.agenda();
   });
+  $('#dayCalendar').onclick = openCal;
+  $('#dayPick').onclick = openCal;
+  $('#dateLabelBtn').onclick = openCal;
   $('#modeGrid').onclick = () => { S.agendaMode = 'grade'; SCREENS.agenda(); };
   $('#modeList').onclick = () => { S.agendaMode = 'lista'; SCREENS.agenda(); };
   $('#agendaFilterBtn').onclick = () => formSheet({
@@ -1094,9 +1096,11 @@ SCREENS.agenda = async function () {
       ${hours.map(h => `<div class="gt">${String(h).padStart(2, '0')}:00</div>` + cols.map(p => {
         const cell = visible.filter(a => a.professional_id === p.id &&
           new Date(a.starts_at).getHours() === h);
+        const hh = String(h).padStart(2, '0') + ':00';
         return `<div class="gc">${cell.map(a => `<button class="appt st-${a.status}" data-appt="${a.id}">
           <strong>${fmtTime(a.starts_at)} ${esc(apptClientName(a))}</strong>
-          ${esc((a.services && a.services.name) || '')}</button>`).join('')}</div>`;
+          ${esc((a.services && a.services.name) || '')}</button>`).join('')}${!cell.length && canOperate() && p.id
+          ? `<button class="slot-empty" data-slot="${p.id}|${hh}" aria-label="Agendar ${esc(p.name)} às ${hh}">${hh}</button>` : ''}</div>`;
       }).join('')).join('')}
     </div></div>`
     : '<div class="empty"><strong>Nenhuma profissional ativa</strong>Cadastre a equipe em Profissionais.</div>';
@@ -1104,6 +1108,10 @@ SCREENS.agenda = async function () {
   body.querySelectorAll('[data-appt]').forEach(b => b.onclick = () =>
     appointmentDetail(visible.find(a => a.id === b.dataset.appt)));
   body.querySelectorAll('[data-sale]').forEach(b => b.onclick = () => saleDetail(b.dataset.sale));
+  body.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => {
+    const [pid, hh] = b.dataset.slot.split('|');
+    appointmentEditor(null, { desired_starts_at: `${day}T${hh}:00`, professional_id: pid });
+  });
 };
 function apptClientName(a) { return (a.clients && a.clients.name) || a.guest_name || 'Cliente'; }
 function apptPhone(a) { return (a.clients && (a.clients.whatsapp || a.clients.phone)) || a.guest_phone || ''; }
