@@ -1,111 +1,100 @@
-/* Testes leves das regras críticas. Rode: node tests/logic.test.js */
+/* Testes das regras puras e da estrutura do frontend.
+ * Rode: node tests/logic.test.js
+ * Não acessa rede nem contas: valida menu, comissões, totais da comanda
+ * e presença das seções/tabelas reais do schema no código. */
 'use strict';
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const app = require('../js/app.js');
 let passed = 0;
 function test(name, fn) { fn(); passed++; console.log('ok -', name); }
 
-test('seed tem profissionais, serviços e dados fictícios', () => {
-  const s = app.seedState();
-  assert.deepStrictEqual(s.professionals.map(p => p.name),
-    ['Natália Rodrigues', 'Tayna', 'Anaile', 'Júlia']);
-  assert.ok(s.services.length >= 16);
-  assert.ok(s.clients.every(c => /Exemplo/.test(c.name)));
+test('menu na ordem exata, sem Marketing', () => {
+  assert.deepStrictEqual(app.MENU.map(m => m[1]), [
+    'Vendas', 'Agenda', 'Clientes', 'Relatórios', 'Financeiro', 'Comissões',
+    'Anamneses', 'Galeria', 'Serviços', 'Pacotes', 'Produtos', 'Fornecedores',
+    'Profissionais', 'Negócio', 'Configurações', 'Assinatura', 'Ajuda', 'Sobre', 'Sair'
+  ]);
 });
 
-test('comissão: Tayna e Anaile nunca recebem percentual', () => {
-  const s = app.seedState();
-  const gel = s.services.find(x => x.name === 'Unha de Gel');
-  for (const profId of ['prof-tayna', 'prof-anaile']) {
-    const item = { type: 'service', refId: gel.id, name: gel.name, professionalId: profId,
-      qty: 1, price: 200, commissionEnabled: true, commissionRate: 50 };
-    assert.strictEqual(app.itemCommission(s, item), 0, profId);
-    assert.deepStrictEqual(app.defaultCommission(s, profId, 'service', gel.id, gel.name),
-      { enabled: false, rate: 0 });
+test('comissão: política none (Tayna/Anaile) sempre zero', () => {
+  const prof = { commission_policy: 'none' };
+  const item = { item_type: 'service', quantity: 1, unit_price: 200, discount_amount: 0,
+    commission_enabled: true, commission_rate: 50 };
+  assert.deepStrictEqual(app.commissionFor(prof, item, { gel_eligible: true }),
+    { enabled: false, rate: 0, amount: 0 });
+});
+
+test('comissão: gel_50 (Júlia) 50% só em serviço de gel', () => {
+  const prof = { commission_policy: 'gel_50' };
+  const gel = { item_type: 'service', quantity: 1, unit_price: 180, discount_amount: 0,
+    commission_enabled: false, commission_rate: 0 };
+  assert.strictEqual(app.commissionFor(prof, gel, { gel_eligible: true }).amount, 90);
+  assert.strictEqual(app.commissionFor(prof, gel, { gel_eligible: false }).amount, 0);
+  assert.strictEqual(app.commissionFor(prof,
+    Object.assign({}, gel, { item_type: 'product' }), { gel_eligible: true }).amount, 0);
+});
+
+test('comissão: personalizada respeita liga/desliga e percentual', () => {
+  const prof = { commission_policy: 'custom' };
+  const item = { item_type: 'service', quantity: 2, unit_price: 100, discount_amount: 20,
+    commission_enabled: true, commission_rate: 30 };
+  assert.strictEqual(app.commissionFor(prof, item, null).amount, 54);
+  assert.strictEqual(app.commissionFor(prof,
+    Object.assign({}, item, { commission_enabled: false }), null).amount, 0);
+});
+
+test('comanda: pagamentos separados, adiantamento soma sem fundir linhas', () => {
+  const items = [
+    { quantity: 1, unit_price: 630, discount_amount: 0 },
+    { quantity: 1, unit_price: 300, discount_amount: 0 }
+  ];
+  const payments = [
+    { amount: 400, status: 'received', paid_at: '2026-12-01' }, // adiantamento
+    { amount: 300, status: 'received', paid_at: '2026-12-10' },
+    { amount: 999, status: 'pending', paid_at: '2026-12-10' }   // não recebido: fora
+  ];
+  const t = app.saleTotals(items, payments, 30);
+  assert.strictEqual(t.subtotal, 930);
+  assert.strictEqual(t.total, 900);
+  assert.strictEqual(t.paid, 700);
+  assert.strictEqual(t.balance, 200);
+});
+
+test('frontend fala com tabelas/views/funções reais do schema', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  for (const name of ['sales', 'sale_items', 'sale_payments', 'appointments', 'clients',
+    'professionals', 'professional_schedules', 'services', 'package_templates',
+    'package_template_items', 'products', 'stock_movements', 'suppliers',
+    'financial_entries', 'commission_ledger', 'commission_payouts', 'unit_settings',
+    'unit_memberships', 'profiles', 'payment_methods', 'online_booking_requests',
+    'client_balances', 'package_balance_summary', 'stock_position',
+    'financial_monthly_summary', 'commission_summary',
+    'public_units', 'public_services', 'public_professionals',
+    'conclude_sale', 'reopen_sale', 'cancel_sale', 'online_booking_enabled']) {
+    assert.ok(src.includes(name), 'faltando referência a ' + name);
+  }
+  for (const section of ['vendas', 'agenda', 'clientes', 'relatorios', 'financeiro',
+    'comissoes', 'anamneses', 'galeria', 'servicos', 'pacotes', 'produtos',
+    'fornecedores', 'profissionais', 'negocio', 'configuracoes', 'assinatura',
+    'ajuda', 'sobre']) {
+    assert.ok(src.includes('SCREENS.' + section), 'faltando tela ' + section);
   }
 });
 
-test('comissão: Júlia 50% só no gel, nunca mão/pé normal', () => {
-  const s = app.seedState();
-  for (const name of ['Unha de Gel', 'Manutenção de Gel', 'Extensão de Unha']) {
-    const svc = s.services.find(x => x.name === name);
-    const dc = app.defaultCommission(s, 'prof-julia', 'service', svc.id, svc.name);
-    assert.deepStrictEqual(dc, { enabled: true, rate: 50 }, name);
-    const item = { type: 'service', refId: svc.id, name, professionalId: 'prof-julia',
-      qty: 1, price: svc.price, commissionEnabled: true, commissionRate: 50 };
-    assert.strictEqual(app.itemCommission(s, item), svc.price * 0.5, name);
-  }
-  for (const name of ['Mão', 'Pé', 'Pé e Mão', 'Blindagem', 'Manutenção Fibra']) {
-    const svc = s.services.find(x => x.name === name);
-    const item = { type: 'service', refId: svc.id, name, professionalId: 'prof-julia',
-      qty: 1, price: svc.price, commissionEnabled: true, commissionRate: 50 };
-    assert.strictEqual(app.itemCommission(s, item), 0, name);
-  }
+test('sem localStorage como fonte de verdade e sem dados fictícios', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  assert.ok(!src.includes('localStorage'), 'não deve usar localStorage');
+  assert.ok(!/Cliente Exemplo|90000-/.test(src), 'não deve conter dados fictícios');
 });
 
-test('agenda: conflito detectado e encaixe é decisão consciente', () => {
-  const s = app.seedState();
-  const base = s.appointments[0]; // Tayna hoje 10:00, 60 min
-  const clash = { id: 'x', professionalId: base.professionalId, date: base.date, time: '10:30', duration: 60, status: 'agendado' };
-  assert.strictEqual(app.appointmentsOverlap(s, clash, null).length, 1);
-  const free = { ...clash, time: '11:00' };
-  assert.strictEqual(app.appointmentsOverlap(s, free, null).length, 0);
-  const otherProf = { ...clash, professionalId: 'prof-anaile' };
-  assert.strictEqual(app.appointmentsOverlap(s, otherProf, null).length, 0);
-});
-
-test('comanda: pagamento parcial, total, saldo e troco', () => {
-  const sale = { items: [{ qty: 1, price: 630 }, { qty: 2, price: 70 }], discount: 20,
-    payments: [{ amount: 200 }] };
-  let t = app.saleTotals(sale);
-  assert.strictEqual(t.subtotal, 770); assert.strictEqual(t.total, 750);
-  assert.strictEqual(t.paid, 200); assert.strictEqual(t.balance, 550);
-  sale.payments.push({ amount: 600 });
-  t = app.saleTotals(sale);
-  assert.strictEqual(t.balance, -50); assert.strictEqual(t.change, 50);
-});
-
-test('estoque baixa uma única vez mesmo concluindo de novo', () => {
-  const s = app.seedState();
-  const prod = s.products[0]; const before = prod.qty;
-  const sale = { id: 'sale-test', clientId: 'cli-1', status: 'aberta', discount: 0, payments: [],
-    items: [{ id: 'i1', type: 'product', refId: prod.id, name: prod.name, qty: 2, price: prod.price, stockDeductedQty: 0 }] };
-  app.concludeSale(s, sale);
-  assert.strictEqual(prod.qty, before - 2);
-  sale.status = 'aberta'; // reabrir e concluir de novo (edição repetida)
-  app.concludeSale(s, sale);
-  assert.strictEqual(prod.qty, before - 2, 'não pode baixar duas vezes');
-  app.cancelSale(s, sale); // cancelamento estorna
-  assert.strictEqual(prod.qty, before);
-});
-
-test('pacote: venda ativa créditos e uso de crédito não duplica', () => {
-  const s = app.seedState();
-  const tpl = s.packageTemplates[0];
-  const sale = { id: 'sale-pkg', clientId: 'cli-2', status: 'aberta', discount: 0, payments: [],
-    items: [{ id: 'i1', type: 'package', refId: tpl.id, name: tpl.name, qty: 1, price: tpl.price }] };
-  app.concludeSale(s, sale);
-  app.concludeSale(s, sale); // concluir de novo não cria outro pacote
-  const created = s.clientPackages.filter(p => p.clientId === 'cli-2');
-  assert.strictEqual(created.length, 1);
-  assert.strictEqual(created[0].totalCredits, tpl.credits);
-
-  const pkg = created[0];
-  const useSale = { id: 'sale-use', clientId: 'cli-2', status: 'aberta', discount: 0, payments: [],
-    items: [{ id: 'i2', type: 'credit', refId: pkg.serviceId, clientPackageId: pkg.id, name: 'Crédito', qty: 1, price: 0, creditApplied: false }] };
-  app.concludeSale(s, useSale);
-  app.concludeSale(s, useSale);
-  assert.strictEqual(pkg.usedCredits, 1, 'crédito usado uma única vez');
-  app.cancelSale(s, useSale);
-  assert.strictEqual(pkg.usedCredits, 0, 'cancelamento estorna o crédito');
-});
-
-test('texto de confirmação pronto para WhatsApp', () => {
-  const s = app.seedState();
-  const text = app.confirmationText(s, s.appointments[0]);
-  assert.ok(text.includes('Cliente Exemplo A'));
-  assert.ok(text.includes('Escova'));
-  assert.ok(text.includes('Tayna'));
+test('config aponta para o projeto Supabase com chave publicável', () => {
+  const cfg = fs.readFileSync(path.join(__dirname, '..', 'js', 'config.js'), 'utf8');
+  assert.ok(cfg.includes('https://dohthmametzalrjdkurc.supabase.co'));
+  assert.ok(/sb_publishable_[A-Za-z0-9_-]+/.test(cfg), 'publishable key presente');
+  assert.ok(!/service_role|sb_secret_/.test(cfg.replace(/NUNCA[\s\S]*?banco\./, '')),
+    'nenhuma chave secreta no config');
 });
 
 console.log('\n' + passed + ' testes passaram.');
