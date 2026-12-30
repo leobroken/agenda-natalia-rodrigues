@@ -967,16 +967,39 @@ async function calendarSheet(selectedDay, onPick) {
 SCREENS.agenda = async function () {
   loading();
   const day = S.agendaDate;
-  const [appts, requests] = await Promise.all([
+  const [appts, requests, daySales] = await Promise.all([
     q(sb.from('appointments')
       .select('*, clients(name,phone,whatsapp), services(name,duration_minutes,price), professionals(name,color)')
       .eq('unit_id', unitId()).is('deleted_at', null)
       .gte('starts_at', day + 'T00:00:00').lte('starts_at', day + 'T23:59:59')
       .order('starts_at')),
     q(sb.from('online_booking_requests').select('*, services(name), professionals(name)')
-      .eq('unit_id', unitId()).eq('status', 'pending').order('desired_starts_at'))
+      .eq('unit_id', unitId()).eq('status', 'pending').order('desired_starts_at')),
+    q(sb.from('sales')
+      .select('id,status,opened_at,total_amount,notes,clients(name),sale_items(description,professional_id)')
+      .eq('unit_id', unitId()).is('deleted_at', null)
+      .gte('opened_at', day + 'T00:00:00').lte('opened_at', day + 'T23:59:59')
+      .order('opened_at').limit(500))
   ]);
   const f = S.agendaFilter || {};
+  /* Comandas do dia também aparecem na agenda: abertas e concluídas,
+     na coluna da profissional dos itens (sem horário real no histórico). */
+  const saleEntries = (f.status ? [] : daySales).map(v => {
+    const items = v.sale_items || [];
+    const profItem = items.find(i => i.professional_id);
+    const noteName = /^Cliente Corthy: (.+)$/.exec(v.notes || '');
+    return {
+      id: v.id, status: v.status,
+      professional_id: profItem ? profItem.professional_id : null,
+      client: (v.clients && v.clients.name) || (noteName && noteName[1]) || 'Cliente',
+      items: items.map(i => i.description).join(', '),
+      total: v.total_amount
+    };
+  }).filter(v => !f.professional_id || v.professional_id === f.professional_id);
+  const saleChip = v => v.status === 'open'
+    ? '<span class="chip warn">Comanda aberta</span>'
+    : v.status === 'completed' ? '<span class="chip ok">Concluída</span>'
+    : chipFor(v.status, SALE_STATUS);
   const visible = appts.filter(a =>
     (!f.professional_id || a.professional_id === f.professional_id) &&
     (!f.status || a.status === f.status) &&
@@ -1032,27 +1055,43 @@ SCREENS.agenda = async function () {
 
   const body = $('#agendaBody');
   if (S.agendaMode === 'lista') {
-    body.innerHTML = visible.length ? `<div class="card-list">${visible.map(a => cardHtml({
+    body.innerHTML = (visible.length || saleEntries.length) ? `<div class="card-list">${visible.map(a => cardHtml({
       avatar: initials(apptClientName(a)),
       title: apptClientName(a),
       sub: `${fmtTime(a.starts_at)}–${fmtTime(a.ends_at)} · ${(a.services && a.services.name) || ''} · ${(a.professionals && a.professionals.name) || ''}`,
       chip: chipFor(a.status, APPT_STATUS),
       attrs: `data-appt="${a.id}"`
+    })).join('')}${saleEntries.map(v => cardHtml({
+      avatar: initials(v.client),
+      title: v.client,
+      sub: v.items || 'Comanda',
+      value: money(v.total),
+      chip: saleChip(v),
+      attrs: `data-sale="${v.id}"`
     })).join('')}</div>`
-    : '<div class="empty"><strong>Nenhum agendamento neste dia</strong>Use + Adicionar para marcar um horário.</div>';
+    : '<div class="empty"><strong>Nada neste dia</strong>Sem agendamentos nem comandas. Use + Adicionar para marcar um horário.</div>';
   } else {
     const profs = S.ref.professionals.filter(p => p.active &&
       (!f.professional_id || p.id === f.professional_id));
+    const cols = saleEntries.some(v => !v.professional_id) && !f.professional_id
+      ? profs.concat([{ id: null, name: 'Sem profissional' }]) : profs;
     const settings = S.ref.settings || {};
     const openH = settings.opens_at ? Number(settings.opens_at.slice(0, 2)) : 8;
     const closeH = settings.closes_at ? Number(settings.closes_at.slice(0, 2)) : 19;
     const hours = [];
     for (let h = Math.min(openH, 8); h <= Math.max(closeH, 19); h++) hours.push(h);
     body.innerHTML = profs.length ? `<div class="grid-wrap"><div class="agenda-grid"
-      style="grid-template-columns:52px repeat(${profs.length},minmax(150px,1fr))">
-      <div class="gh"></div>${profs.map(p =>
+      style="grid-template-columns:52px repeat(${cols.length},minmax(150px,1fr))">
+      <div class="gh"></div>${cols.map(p =>
         `<div class="gh" ${p.color ? `style="box-shadow:inset 0 -3px 0 ${esc(p.color)}"` : ''}>${esc(p.name)}</div>`).join('')}
-      ${hours.map(h => `<div class="gt">${String(h).padStart(2, '0')}:00</div>` + profs.map(p => {
+      <div class="gt">Comandas</div>${cols.map(p => {
+        const cell = saleEntries.filter(v => v.professional_id === p.id);
+        return `<div class="gc">${cell.map(v => `<button class="appt sale-${v.status}" data-sale="${v.id}">
+          <strong>${esc(v.client)}</strong>
+          ${esc(v.items || 'Comanda')} · ${money(v.total)}<br>
+          ${v.status === 'open' ? '🟠 Aberta' : v.status === 'completed' ? '🟢 Concluída' : esc(SALE_STATUS[v.status] || v.status)}</button>`).join('')}</div>`;
+      }).join('')}
+      ${hours.map(h => `<div class="gt">${String(h).padStart(2, '0')}:00</div>` + cols.map(p => {
         const cell = visible.filter(a => a.professional_id === p.id &&
           new Date(a.starts_at).getHours() === h);
         return `<div class="gc">${cell.map(a => `<button class="appt st-${a.status}" data-appt="${a.id}">
@@ -1064,6 +1103,7 @@ SCREENS.agenda = async function () {
   }
   body.querySelectorAll('[data-appt]').forEach(b => b.onclick = () =>
     appointmentDetail(visible.find(a => a.id === b.dataset.appt)));
+  body.querySelectorAll('[data-sale]').forEach(b => b.onclick = () => saleDetail(b.dataset.sale));
 };
 function apptClientName(a) { return (a.clients && a.clients.name) || a.guest_name || 'Cliente'; }
 function apptPhone(a) { return (a.clients && (a.clients.whatsapp || a.clients.phone)) || a.guest_phone || ''; }

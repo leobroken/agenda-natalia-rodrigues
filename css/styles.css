@@ -229,3 +229,6 @@ tr:last-child td{border-bottom:0}
 .cal-legend{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;color:var(--muted);
   font-size:13px;margin:12px 0 2px}
 .cal-legend span{display:inline-flex;align-items:center;gap:6px}
+.appt.sale-open{background:#33270f;border-color:#f08c1e}
+.appt.sale-completed{background:#12301e;border-color:#37b96a}
+.appt.sale-cancelled{background:#26262c;border-color:#55504a;opacity:.8}
