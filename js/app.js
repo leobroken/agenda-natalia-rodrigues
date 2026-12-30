@@ -893,6 +893,76 @@ function saleEditor(existing, presetClientId) {
   renderRows();
 }
 
+
+/* Calendário do mês com bolinhas por dia (como no fluxo de agenda):
+   verde = comanda fechada/concluída, laranja = comanda aberta,
+   cinza = agendamento marcado. */
+async function calendarSheet(selectedDay, onPick) {
+  let cursor = new Date((selectedDay || toDateInput(new Date())) + 'T12:00:00');
+  cursor.setDate(1);
+  const sheet = openSheet('<h2>Calendário</h2><p class="sheet-sub">Carregando…</p>');
+  async function render() {
+    const y = cursor.getFullYear(), m = cursor.getMonth();
+    const first = new Date(y, m, 1), last = new Date(y, m + 1, 0);
+    const from = toDateInput(first) + 'T00:00:00', to = toDateInput(last) + 'T23:59:59';
+    let sales = [], appts = [];
+    try {
+      [sales, appts] = await Promise.all([
+        q(sb.from('sales').select('opened_at,status').eq('unit_id', unitId())
+          .is('deleted_at', null).gte('opened_at', from).lte('opened_at', to).limit(2000)),
+        q(sb.from('appointments').select('starts_at,status').eq('unit_id', unitId())
+          .is('deleted_at', null).gte('starts_at', from).lte('starts_at', to).limit(2000))
+      ]);
+    } catch (e) { fail(e); }
+    const marks = {};
+    const mark = (iso, kind) => {
+      const d = String(iso || '').slice(0, 10);
+      if (!d) return;
+      marks[d] = marks[d] || {};
+      marks[d][kind] = (marks[d][kind] || 0) + 1;
+    };
+    sales.forEach(v => mark(v.opened_at,
+      v.status === 'open' ? 'open' : v.status === 'completed' ? 'closed' : 'other'));
+    appts.forEach(a => {
+      if (!['cancelled', 'no_show'].includes(a.status)) mark(a.starts_at, 'appt');
+    });
+    const monthLabel = first.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    const blanks = first.getDay();
+    const today = toDateInput(new Date());
+    let cells = '';
+    for (let i = 0; i < blanks; i++) cells += '<span class="cal-day empty"></span>';
+    for (let d = 1; d <= last.getDate(); d++) {
+      const iso = toDateInput(new Date(y, m, d));
+      const mk = marks[iso] || {};
+      const dots = [
+        mk.closed ? '<i class="dot dot-green" title="Comanda fechada"></i>' : '',
+        mk.open ? '<i class="dot dot-orange" title="Comanda aberta"></i>' : '',
+        mk.appt ? '<i class="dot dot-gray" title="Agendamento"></i>' : ''
+      ].join('');
+      cells += `<button class="cal-day${iso === selectedDay ? ' selected' : ''}${iso === today ? ' today' : ''}" data-day="${iso}" aria-label="${d}">${d}<span class="cal-dots">${dots}</span></button>`;
+    }
+    sheet.innerHTML = `<div class="sheet-grip"></div>
+      <div class="cal-head">
+        <button class="btn btn-sm" id="calPrev" aria-label="Mês anterior">‹</button>
+        <h2 class="cal-title">${esc(monthLabel)}</h2>
+        <button class="btn btn-sm" id="calNext" aria-label="Próximo mês">›</button>
+      </div>
+      <div class="cal-week">${['D','S','T','Q','Q','S','S'].map(w => `<span>${w}</span>`).join('')}</div>
+      <div class="cal-grid">${cells}</div>
+      <p class="cal-legend">
+        <span><i class="dot dot-green"></i> Comanda fechada</span>
+        <span><i class="dot dot-orange"></i> Comanda aberta</span>
+        <span><i class="dot dot-gray"></i> Agendamento</span>
+      </p>`;
+    sheet.querySelector('#calPrev').onclick = () => { cursor.setMonth(cursor.getMonth() - 1); render(); };
+    sheet.querySelector('#calNext').onclick = () => { cursor.setMonth(cursor.getMonth() + 1); render(); };
+    sheet.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
+      closeSheet(); onPick(b.dataset.day);
+    });
+  }
+  render();
+}
+
 /* ================= Agenda (grade por profissional + lista) ================= */
 SCREENS.agenda = async function () {
   loading();
@@ -924,7 +994,8 @@ SCREENS.agenda = async function () {
     </div>
     <div class="toolbar">
       <button class="btn btn-sm" id="dayToday">Hoje</button>
-      <input type="date" id="dayPick" value="${day}" style="width:auto" aria-label="Calendário">
+      <button class="btn btn-sm" id="dayCalendar">Calendário</button>
+      <input type="date" id="dayPick" value="${day}" style="width:auto" aria-label="Escolher dia">
       <button class="btn btn-sm" id="agendaFilterBtn">Filtrar</button>
       <span class="grow"></span>
       <button class="btn btn-sm ${S.agendaMode === 'grade' ? 'btn-gold' : ''}" id="modeGrid">Grade</button>
@@ -938,6 +1009,9 @@ SCREENS.agenda = async function () {
   $('#dayNext').onclick = () => shift(1);
   $('#dayToday').onclick = () => { S.agendaDate = toDateInput(new Date()); SCREENS.agenda(); };
   $('#dayPick').onchange = e => { if (e.target.value) { S.agendaDate = e.target.value; SCREENS.agenda(); } };
+  $('#dayCalendar').onclick = () => calendarSheet(day, picked => {
+    S.agendaDate = picked; SCREENS.agenda();
+  });
   $('#modeGrid').onclick = () => { S.agendaMode = 'grade'; SCREENS.agenda(); };
   $('#modeList').onclick = () => { S.agendaMode = 'lista'; SCREENS.agenda(); };
   $('#agendaFilterBtn').onclick = () => formSheet({
