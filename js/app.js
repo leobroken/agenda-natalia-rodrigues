@@ -1818,6 +1818,8 @@ SCREENS.comissoes = async function () {
 };
 
 /* ================= Relatórios ================= */
+/* ================= Relatórios (estilo Corthy: cartões, roscas e mapa de calor) ================= */
+const REPORT_PALETTE = ['#25b2a2', '#7a4fa3', '#3a7bd5', '#f26d5b', '#f5a623', '#e8c832', '#2e7d4f', '#9b7ed9', '#ef7fb1', '#b9c0c7'];
 SCREENS.relatorios = async function () {
   const groups = [
     ['Clientes', [
@@ -1826,19 +1828,37 @@ SCREENS.relatorios = async function () {
       ['pacotes-abertos', 'Pacotes abertos']]],
     ['Financeiro', [
       ['fin-sintetico', 'Sintético'], ['fin-mensal', 'Resultados mensais'],
-      ['fluxo', 'Fluxo de caixa'], ['contas', 'Contas a pagar/receber']]],
+      ['fin-formas', 'Formas de pagamento'], ['fin-despesas', 'Análise de despesas'],
+      ['fin-comissoes', 'Comissões por profissional'], ['fin-previsao', 'Previsão de faturamento']]],
     ['Vendas', [
-      ['vendas-analitico', 'Analítico'], ['vendas-profissional', 'Por profissional'],
-      ['vendas-servico', 'Por serviço/produto/pacote'], ['vendas-formas', 'Formas de pagamento']]],
-    ['Agenda', [['agenda-status', 'Agendamentos por status/profissional']]],
-    ['Estoque e comissões', [['estoque', 'Estoque/Produtos'], ['rel-comissoes', 'Comissões']]]
+      ['vendas-profissional', 'Vendas por profissional'], ['vendas-servico', 'Vendas por serviço'],
+      ['vendas-pacote', 'Vendas por pacote'], ['vendas-produto', 'Vendas por produto'],
+      ['vendas-categoria', 'Vendas por categoria'], ['vendas-descontos', 'Análise de descontos'],
+      ['estoque-patrimonio', 'Patrimônio em estoque']]],
+    ['Mais', [
+      ['ocupacao', 'Ocupação da agenda'], ['desempenho', 'Desempenho da equipe'],
+      ['rank-clientes', 'Ranking de clientes'], ['rank-servicos', 'Ranking de serviços'],
+      ['rank-pacotes', 'Ranking de pacotes'], ['rank-produtos', 'Ranking de produtos']]]
   ];
-  main().innerHTML = groups.map(([title, items]) => `
-    <h2 class="section-title">${esc(title)}</h2>
+  main().innerHTML = `
+    <div class="report-hero" aria-hidden="true">${[34, 48, 42, 62, 55, 74, 68, 88, 100]
+      .map(h => `<span style="height:${h}%"></span>`).join('')}</div>
+    <p class="muted" style="margin:2px 2px 10px">Dados inteligentes para ajudar na análise e crescimento do seu negócio.</p>
+    ${groups.map(([title, items]) => `
+    <h2 class="section-title report-group">${esc(title)}</h2>
     <div class="card-list">${items.map(([id, label]) => cardHtml({
-      avatar: '▥', title: label, attrs: `data-report="${id}"` })).join('')}</div>`).join('');
-  document.querySelectorAll('[data-report]').forEach(el => el.onclick = () =>
-    runReport(el.dataset.report).catch(fail));
+      avatar: '▥', title: label + (id === 'desempenho' ? ' <span class="badge-breve">EM BREVE</span>' : ''),
+      attrs: `data-report="${id}"` })).join('')}</div>`).join('')}`;
+  document.querySelectorAll('[data-report]').forEach(el => el.onclick = () => {
+    if (el.dataset.report === 'desempenho') {
+      const s = openSheet(`<h2>Desempenho da equipe</h2>
+        <p class="sheet-sub">Em breve ✨ — Funcionalidade em desenvolvimento. Estamos desenvolvendo melhorias e ela estará disponível em breve, agradecemos sua paciência.</p>
+        <div class="sheet-actions"><button class="btn btn-gold" data-x="ok">Entendi</button></div>`);
+      s.querySelector('[data-x=ok]').onclick = closeSheet;
+      return;
+    }
+    runReport(el.dataset.report).catch(fail);
+  });
 };
 function reportTable(title, headers, rows, numericCols) {
   const sheet = openSheet(`<h2>${esc(title)}</h2>
@@ -1860,131 +1880,299 @@ function downloadCsv(name, headers, rows) {
   a.download = name.toLowerCase().replace(/[^a-z0-9]+/gi, '-') + '.csv';
   a.click(); URL.revokeObjectURL(a.href);
 }
-async function runReport(id) {
+/* ---------- peças visuais dos relatórios ---------- */
+function repRange(kind) {
+  const now = new Date(); const y = now.getFullYear(), m = now.getMonth();
+  const iso = d => d.toISOString();
+  if (kind === 'prev') return { from: iso(new Date(y, m - 1, 1)), to: iso(new Date(y, m, 0, 23, 59, 59)), label: fmtDate(new Date(y, m - 1, 1)) + ' - ' + fmtDate(new Date(y, m, 0)) };
+  if (kind === '30d') { const f = new Date(now.getTime() - 29 * 86400000); return { from: iso(new Date(f.getFullYear(), f.getMonth(), f.getDate())), to: iso(now), label: fmtDate(f) + ' - ' + fmtDate(now) }; }
+  if (kind === 'next30') { const t = new Date(now.getTime() + 30 * 86400000); return { from: iso(now), to: iso(t), label: fmtDate(now) + ' - ' + fmtDate(t) }; }
+  return { from: iso(new Date(y, m, 1)), to: iso(new Date(y, m + 1, 0, 23, 59, 59)), label: fmtDate(new Date(y, m, 1)) + ' - ' + fmtDate(new Date(y, m + 1, 0)) };
+}
+function periodChips(id, cur) {
+  return `<div class="period-chips">${[['month', 'Mês atual'], ['30d', 'Últimos 30 dias'], ['prev', 'Mês anterior']]
+    .map(([k, l]) => `<button class="chip${k === cur ? ' on' : ''}" data-per="${k}">${l}</button>`).join('')}</div>`;
+}
+function sheetReport(id, title, periodLabel, body, withPeriod) {
+  const sheet = openSheet(`<h2>${esc(title)}</h2>
+    ${periodLabel ? `<p class="sheet-sub">${esc(periodLabel)}</p>` : ''}
+    ${withPeriod ? periodChips(id, withPeriod) : ''}
+    <div class="report-body">${body}</div>
+    <div class="sheet-actions"><button class="btn btn-gold" data-x="close">Fechar</button></div>`);
+  sheet.querySelector('[data-x=close]').onclick = closeSheet;
+  sheet.querySelectorAll('[data-per]').forEach(b => b.onclick = () => runReport(id, b.dataset.per).catch(fail));
+  return sheet;
+}
+const statCard = (label, value, cls) => `<div class="stat-card"><div class="stat-label">${esc(label)}</div><div class="stat-value ${cls || ''}">${esc(value)}</div></div>`;
+const totalCard = v => `<div class="rep-total"><div class="stat-label">TOTAL</div><div class="rep-total-value">+ ${esc(money(v))}</div></div>`;
+const repRow = (name, sub, value, green) => `<div class="rep-row"><div class="rep-row-main"><div class="rep-row-name">${esc(name)}</div>${sub ? `<div class="rep-row-sub">${esc(sub)}</div>` : ''}</div><div class="rep-row-value ${green ? 'green' : ''}">${esc(value)}</div></div>`;
+const emptyRep = msg => `<div class="rep-empty"><div class="rep-empty-ico">▥</div><p class="muted">${esc(msg)}</p></div>`;
+function donutSvg(segments, size) {
+  const total = segments.reduce((s, x) => s + x.value, 0);
+  const r = 15.9155, C = 2 * Math.PI * r;
+  let acc = 0;
+  const circles = total > 0 ? segments.filter(s => s.value > 0).map(s => {
+    const frac = s.value / total, dash = frac * C, off = -acc * C; acc += frac;
+    return `<circle r="${r}" cx="21" cy="21" fill="none" stroke="${s.color}" stroke-width="7" stroke-dasharray="${Math.max(dash - 1.2, 0.5)} ${C - Math.max(dash - 1.2, 0.5)}" stroke-dashoffset="${off}" transform="rotate(-90 21 21)"></circle>`;
+  }).join('') : `<circle r="${r}" cx="21" cy="21" fill="none" stroke="#ddd" stroke-width="7"></circle>`;
+  return `<svg class="donut" viewBox="0 0 42 42" width="${size || 190}" height="${size || 190}">${circles}</svg>`;
+}
+function donutBlock(segments, legendFmt) {
+  const total = segments.reduce((s, x) => s + x.value, 0);
+  return `<div class="donut-wrap">${donutSvg(segments)}
+    <div class="donut-legend">${segments.map(s => `<div class="donut-leg-item"><span class="donut-sq" style="background:${s.color}"></span><span>${esc(s.label)}${legendFmt ? ' (' + s.count + ')' : ''}</span><b>${total > 0 ? (s.value / total * 100).toFixed(1).replace('.', ',') + '%' : '0%'}</b></div>`).join('')}</div></div>`;
+}
+async function salesInRange(from, to) {
+  return q(sb.from('sales')
+    .select('*, clients(name), sale_items(*), sale_payments(*)')
+    .eq('unit_id', unitId()).is('deleted_at', null).neq('status', 'cancelled')
+    .gte('opened_at', from).lte('opened_at', to).order('opened_at', { ascending: false }).limit(3000));
+}
+async function runReport(id, periodKey) {
   const u = unitId();
+  const defPeriod = id.startsWith('vendas-') ? 'month' : (id === 'fin-mensal' ? '3m' : '30d');
+  const per = periodKey || defPeriod;
+  const range = per === '3m' ? null : repRange(per);
+  /* ----- Clientes ----- */
   if (id === 'aniversariantes' || id === 'visao360' || id === 'ausentes' || id === 'devedores') {
     const clients = await q(sb.from('clients').select('*').eq('unit_id', u).is('deleted_at', null).order('name').limit(2000));
     if (id === 'aniversariantes') {
-      const month = new Date().getMonth();
-      const rows = clients.filter(c => c.birthday && new Date(c.birthday + 'T12:00:00').getMonth() === month)
-        .map(c => [c.name, fmtDate(c.birthday), c.phone || '']);
-      return reportTable('Aniversariantes do mês', ['Cliente', 'Aniversário', 'Telefone'], rows);
+      const r = repRange('next30');
+      const rows = clients.filter(c => c.birthday).map(c => {
+        const b = new Date(c.birthday + 'T12:00:00');
+        const next = new Date(new Date().getFullYear(), b.getMonth(), b.getDate());
+        if (next < new Date(new Date().toDateString())) next.setFullYear(next.getFullYear() + 1);
+        return { c, next };
+      }).filter(x => x.next.getTime() - Date.now() <= 30 * 86400000 && x.next.getTime() - Date.now() >= -86400000)
+        .sort((a, b) => a.next - b.next);
+      return sheetReport(id, 'Clientes aniversariantes', r.label, rows.length
+        ? rows.map(x => repRow(x.c.name, '', x.next.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short' }))).join('')
+        : emptyRep('Nenhuma aniversariante nos próximos 30 dias.'));
     }
     if (id === 'devedores') {
       const bal = await q(sb.from('client_balances').select('*').eq('unit_id', u));
-      const rows = bal.filter(b => num(b.amount_due) > 0 || num(b.credit_balance) > 0)
-        .map(b => [b.name, money(b.amount_due), money(b.credit_balance), b.open_sales]);
-      return reportTable('Devedores e Credores', ['Cliente', 'Deve', 'Crédito', 'Comandas abertas'], rows, [1, 2, 3]);
+      const rows = bal.filter(b => num(b.amount_due) > 0 || num(b.credit_balance) > 0);
+      return sheetReport(id, 'Devedores e Credores', '', rows.length ? rows.map(b =>
+        repRow(b.name, 'Comandas abertas: ' + b.open_sales, (num(b.amount_due) > 0 ? 'Deve ' + money(b.amount_due) : '') + (num(b.credit_balance) > 0 ? ' Crédito ' + money(b.credit_balance) : ''))).join('')
+        : emptyRep('Ninguém devendo nem com crédito.'));
     }
-    const sales = await q(sb.from('sales').select('client_id,opened_at').eq('unit_id', u)
-      .is('deleted_at', null).order('opened_at', { ascending: false }).limit(5000));
-    const last = {};
-    sales.forEach(s => { if (s.client_id && !last[s.client_id]) last[s.client_id] = s.opened_at; });
+    const sales = await q(sb.from('sales').select('client_id,opened_at,total_amount').eq('unit_id', u)
+      .is('deleted_at', null).neq('status', 'cancelled').order('opened_at', { ascending: false }).limit(5000));
+    const last = {}, spent = {};
+    sales.forEach(s => { if (s.client_id) { if (!last[s.client_id]) last[s.client_id] = s.opened_at; spent[s.client_id] = (spent[s.client_id] || 0) + num(s.total_amount); } });
     if (id === 'ausentes') {
       const limit = Date.now() - 30 * 86400000;
-      const rows = clients.filter(c => !last[c.id] || new Date(last[c.id]).getTime() < limit)
-        .map(c => [c.name, last[c.id] ? fmtDate(last[c.id]) : 'Nunca comprou', c.phone || '']);
-      return reportTable('Ausentes | 30+ dias', ['Cliente', 'Última compra', 'Telefone'], rows);
+      const rows = clients.filter(c => last[c.id] && new Date(last[c.id]).getTime() < limit)
+        .map(c => ({ c, days: Math.floor((Date.now() - new Date(last[c.id]).getTime()) / 86400000) }))
+        .sort((a, b) => a.days - b.days);
+      return sheetReport(id, 'Ausentes | 30+ dias', 'Clientes com venda há mais de 30 dias', rows.length
+        ? rows.map(x => repRow(x.c.name, x.c.phone || '', x.days + ' dias')).join('')
+        : emptyRep('Nenhuma cliente ausente.'));
     }
     const bal = await q(sb.from('client_balances').select('*').eq('unit_id', u));
-    const active = clients.filter(c => last[c.id] && Date.now() - new Date(last[c.id]) < 90 * 86400000).length;
-    return reportTable('Visão 360° de clientes', ['Indicador', 'Valor'], [
-      ['Clientes cadastradas', clients.length],
-      ['Novas nos últimos 30 dias', clients.filter(c => Date.now() - new Date(c.created_at) < 30 * 86400000).length],
-      ['Ativas (compra em 90 dias)', active],
-      ['Ausentes', clients.length - active],
-      ['Devedoras', bal.filter(b => num(b.amount_due) > 0).length],
-      ['Credoras', bal.filter(b => num(b.credit_balance) > 0).length]
-    ], [1]);
+    const since30 = Date.now() - 30 * 86400000;
+    const ativos = clients.filter(c => last[c.id] && new Date(last[c.id]).getTime() >= since30).length;
+    const dev = bal.filter(b => num(b.amount_due) > 0), cred = bal.filter(b => num(b.credit_balance) > 0);
+    const buyers = Object.keys(spent).length;
+    const ticket = buyers ? Object.values(spent).reduce((a, b) => a + b, 0) / buyers : 0;
+    return sheetReport(id, 'Visão 360° de clientes', '', `
+      <div class="stat-grid">
+        ${statCard('Total', clients.length)}
+        ${statCard('Novos 30 D', clients.filter(c => Date.now() - new Date(c.created_at) < 30 * 86400000).length)}
+        ${statCard('Ativos 30 D', ativos)}
+        ${statCard('Ausentes 30 D', clients.length - ativos)}
+        ${statCard('Devedores (' + dev.length + ')', money(dev.reduce((s, b) => s + num(b.amount_due), 0)))}
+        ${statCard('Credores (' + cred.length + ')', money(cred.reduce((s, b) => s + num(b.credit_balance), 0)))}
+      </div>
+      <div class="rep-total"><div class="stat-label">TICKET MÉDIO GERAL</div><div class="rep-total-value dark">${money(ticket)}</div></div>`);
   }
   if (id === 'pacotes-abertos') {
-    const rows = await q(sb.from('package_balance_summary').select('*').eq('unit_id', u)
-      .gt('remaining_credits', 0));
-    return reportTable('Pacotes abertos', ['Cliente', 'Pacote', 'Serviço', 'Restante', 'Total'],
-      rows.map(r => [refName('clients', r.client_id), r.name, refName('services', r.service_id),
-        r.remaining_credits, r.total_credits]), [3, 4]);
+    const rows = await q(sb.from('package_balance_summary').select('*').eq('unit_id', u).gt('remaining_credits', 0));
+    const byPkg = {};
+    rows.forEach(r => { const k = r.client_package_id || (r.client_id + '|' + r.name);
+      byPkg[k] = byPkg[k] || { client: refName('clients', r.client_id), name: r.name, lines: [] };
+      byPkg[k].lines.push(`${refName('services', r.service_id)} ${num(r.total_credits) - num(r.remaining_credits)}/${num(r.total_credits)}`); });
+    const list = Object.values(byPkg);
+    return sheetReport(id, 'Clientes com pacotes em aberto', '', list.length ? list.map(p =>
+      `<div class="rep-row"><div class="rep-row-main"><div class="rep-row-name">${esc(p.client)}</div><div class="rep-row-sub">${esc(p.name)} · Contratado</div><div class="rep-row-sub">${p.lines.map(esc).join(' · ')}</div></div></div>`).join('')
+      : emptyRep('Nenhum pacote em aberto.'));
   }
-  if (id.startsWith('fin-') || id === 'fluxo' || id === 'contas') {
+  /* ----- Financeiro ----- */
+  if (id.startsWith('fin-')) {
     if (!canFinancials()) return toast('Sem permissão para relatórios financeiros.', true);
+    const pays = await q(sb.from('sale_payments').select('*').eq('unit_id', u).eq('status', 'received').limit(5000));
+    const entries = await q(sb.from('financial_entries').select('*').eq('unit_id', u).is('deleted_at', null).limit(3000));
+    const inRange = (d, r) => d && new Date(d) >= new Date(r.from) && new Date(d) <= new Date(r.to);
     if (id === 'fin-mensal') {
-      const rows = await q(sb.from('financial_monthly_summary').select('*').eq('unit_id', u)
-        .order('month_start', { ascending: false }));
-      return reportTable('Resultados mensais', ['Mês', 'Tipo', 'Lançamentos', 'Total'],
-        rows.map(r => [fmtDate(r.month_start), r.entry_type === 'income' ? 'Receitas' : 'Despesas',
-          r.entries, money(r.total_amount)]), [2, 3]);
+      const months = {};
+      pays.forEach(p => { if (!p.paid_at) return; const d = new Date(p.paid_at); const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+        months[k] = months[k] || { i: 0, o: 0 }; months[k].i += num(p.amount); });
+      entries.filter(e => e.status === 'paid' && e.entry_type === 'expense').forEach(e => { const d = new Date(e.paid_at || e.created_at); const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+        months[k] = months[k] || { i: 0, o: 0 }; months[k].o += num(e.amount); });
+      // financial_monthly_summary entra como conferência dos lançamentos manuais por mês
+      const man = await q(sb.from('financial_monthly_summary').select('*').eq('unit_id', u));
+      man.filter(r => r.entry_type === 'expense').forEach(r => { const d = new Date(r.month_start); const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+        if (months[k] && months[k].o === 0) months[k].o = num(r.total_amount); });
+      const keys = Object.keys(months).sort().reverse().slice(0, 6);
+      const totI = keys.reduce((s, k) => s + months[k].i, 0), totO = keys.reduce((s, k) => s + months[k].o, 0);
+      const rows = keys.map(k => { const [yy, mm] = k.split('-');
+        return [`${yy}/${new Date(yy, mm - 1, 1).toLocaleDateString('pt-BR', { month: 'short' })}`, money(months[k].i), money(months[k].o), money(months[k].i - months[k].o)]; });
+      rows.push(['TOTAL', money(totI), money(totO), '+ ' + money(totI - totO)]);
+      return reportTable('Financeiro por resultados mensais', ['ANO/MÊS', 'ENTRADAS', 'SAÍDAS', 'RESULTADO'], rows, [1, 2, 3]);
     }
-    const entries = await q(sb.from('financial_entries').select('*').eq('unit_id', u)
-      .is('deleted_at', null).order('created_at', { ascending: false }).limit(2000));
-    if (id === 'contas') {
-      const rows = entries.filter(e => e.status !== 'paid' && e.status !== 'cancelled')
-        .map(e => [e.description, e.entry_type === 'expense' ? 'A pagar' : 'A receber',
-          fmtDate(e.due_date), money(e.amount), FIN_STATUS[e.status] || e.status]);
-      return reportTable('Contas a pagar/receber', ['Descrição', 'Tipo', 'Vencimento', 'Valor', 'Status'], rows, [3]);
+    const entradas = pays.filter(p => inRange(p.paid_at, range)).reduce((s, p) => s + num(p.amount), 0);
+    const saidasList = entries.filter(e => e.entry_type === 'expense' && e.status === 'paid' && inRange(e.paid_at || e.created_at, range));
+    const saidas = saidasList.reduce((s, e) => s + num(e.amount), 0);
+    if (id === 'fin-sintetico') {
+      const segs = [{ label: 'ENTRADAS', value: entradas, color: '#2fa84f' }, { label: 'SAÍDAS', value: saidas, color: '#d9534f' }];
+      return sheetReport(id, 'Financeiro sintético', range.label, `
+        <div class="rep-total"><div class="stat-label">RESULTADO</div><div class="rep-total-value">+ ${money(entradas - saidas)}</div>
+        <div class="rep-lines"><div><span>ENTRADAS</span><b class="green">${money(entradas)}</b></div><div><span>SAÍDAS</span><b class="red">${money(saidas)}</b></div></div></div>
+        ${donutBlock(segs)}`, per);
     }
-    const paid = entries.filter(e => e.status === 'paid');
-    const inc = paid.filter(e => e.entry_type === 'income').reduce((s, e) => s + num(e.amount), 0);
-    const exp = paid.filter(e => e.entry_type === 'expense').reduce((s, e) => s + num(e.amount), 0);
-    if (id === 'fluxo') {
-      const byDay = {};
-      paid.forEach(e => { const d = fmtDate(e.paid_at || e.created_at);
-        byDay[d] = byDay[d] || { i: 0, o: 0 };
-        if (e.entry_type === 'income') byDay[d].i += num(e.amount); else byDay[d].o += num(e.amount); });
-      return reportTable('Fluxo de caixa', ['Dia', 'Entradas', 'Saídas', 'Saldo do dia'],
-        Object.entries(byDay).map(([d, v]) => [d, money(v.i), money(v.o), money(v.i - v.o)]), [1, 2, 3]);
-    }
-    return reportTable('Financeiro sintético', ['Indicador', 'Valor'], [
-      ['Receitas pagas', money(inc)], ['Despesas pagas', money(exp)], ['Saldo', money(inc - exp)],
-      ['Lançamentos pendentes', entries.filter(e => e.status === 'pending').length]
-    ], [1]);
-  }
-  if (id.startsWith('vendas-')) {
-    const sales = await q(sb.from('sales')
-      .select('*, clients(name), sale_items(description,item_type,professional_id,line_total), sale_payments(payment_method_name,amount,status)')
-      .eq('unit_id', u).is('deleted_at', null).order('opened_at', { ascending: false }).limit(1000));
-    if (id === 'vendas-analitico') {
-      return reportTable('Vendas — analítico', ['Data', 'Cliente', 'Status', 'Total', 'Pago', 'Saldo'],
-        sales.map(s => [fmtDate(s.opened_at), (s.clients && s.clients.name) || '—',
-          SALE_STATUS[s.status] || s.status, money(s.total_amount), money(s.paid_amount),
-          money(s.balance_amount)]), [3, 4, 5]);
-    }
-    if (id === 'vendas-formas') {
+    if (id === 'fin-formas') {
       const by = {};
-      sales.forEach(s => (s.sale_payments || []).filter(p => p.status === 'received')
-        .forEach(p => { by[p.payment_method_name] = (by[p.payment_method_name] || 0) + num(p.amount); }));
-      return reportTable('Vendas por forma de pagamento', ['Forma', 'Recebido'],
-        Object.entries(by).map(([k, v]) => [k, money(v)]), [1]);
+      pays.filter(p => inRange(p.paid_at, range)).forEach(p => { by[p.payment_method_name] = (by[p.payment_method_name] || 0) + num(p.amount); });
+      const rows = Object.entries(by).sort((a, b) => b[1] - a[1]);
+      return sheetReport(id, 'Financeiro por formas de pagamento', range.label,
+        `<div class="rep-total"><div class="stat-label">ENTRADAS</div><div class="rep-total-value">+ ${money(entradas)}</div></div>` +
+        (rows.length ? rows.map(([k, v]) => repRow(k, '', money(v))).join('') : emptyRep('Nenhuma entrada encontrada para o período.')), per);
     }
+    if (id === 'fin-despesas') {
+      const by = {};
+      saidasList.forEach(e => { const k = e.category_name || e.description || 'Outros'; by[k] = (by[k] || 0) + num(e.amount); });
+      const rows = Object.entries(by).sort((a, b) => b[1] - a[1]);
+      return sheetReport(id, 'Análise de despesas', range.label, rows.length
+        ? rows.map(([k, v]) => repRow(k, '', money(v))).join('') : emptyRep('Nenhuma despesa encontrada para o período.'), per);
+    }
+    if (id === 'fin-comissoes') {
+      const rows = await q(sb.from('commission_summary').select('*').eq('unit_id', u).order('month_start', { ascending: false }));
+      const by = {};
+      rows.forEach(r => { const k = refName('professionals', r.professional_id); by[k] = (by[k] || 0) + num(r.commission_total); });
+      const list = Object.entries(by).sort((a, b) => b[1] - a[1]);
+      const tot = list.reduce((s, x) => s + x[1], 0);
+      return sheetReport(id, 'Comissões por profissional', 'Todos os meses lançados', totalCard(tot) +
+        (list.length ? list.map(([k, v]) => repRow(k, '', money(v), true)).join('') : emptyRep('Nenhuma comissão lançada.')));
+    }
+    if (id === 'fin-previsao') {
+      const appts = await q(sb.from('appointments').select('service_id,status').eq('unit_id', u)
+        .is('deleted_at', null).eq('status', 'scheduled').gte('starts_at', range.from).lte('starts_at', range.to).limit(3000));
+      const price = sid => { const s = (S.ref.services || []).find(x => x.id === sid); return s ? num(s.price) : 0; };
+      const tot = appts.reduce((s, a) => s + price(a.service_id), 0);
+      return sheetReport(id, 'Previsão de faturamento', range.label, `
+        <p class="muted">Previsão de faturamento com base nos agendamentos para o período.</p>
+        ${totalCard(tot)}
+        <p class="sheet-sub">Cálculo de previsão de ganhos com base nos serviços de ${appts.length} agendamentos marcados para o período.</p>
+        <div class="rep-note">Este relatório é uma previsão, sendo assim pode não refletir para o período o mesmo valor de vendas e financeiro.</div>`, per);
+    }
+  }
+  /* ----- Vendas ----- */
+  if (id.startsWith('vendas-') || id === 'estoque-patrimonio') {
+    if (id === 'estoque-patrimonio') {
+      const rows = await q(sb.from('stock_position').select('*').eq('unit_id', u).order('name'));
+      const val = r => Math.max(num(r.stock_quantity), 0) * num(r.sale_price);
+      const tot = rows.reduce((s, r) => s + val(r), 0);
+      const list = rows.filter(r => val(r) > 0).sort((a, b) => val(b) - val(a));
+      return sheetReport(id, 'Patrimônio em estoque de produtos', 'Posição em ' + fmtDate(new Date()), totalCard(tot) +
+        list.map(r => repRow(r.name, `${num(r.stock_quantity)} × ${money(r.sale_price)}`, money(val(r)), true)).join(''));
+    }
+    const sales = await salesInRange(range.from, range.to);
+    const items = []; sales.forEach(s => (s.sale_items || []).forEach(i => items.push({ ...i, sale_id: s.id })));
+    if (id === 'vendas-descontos') {
+      const withD = sales.filter(s => num(s.discount_amount) > 0);
+      const sub = sales.reduce((s, x) => s + num(x.subtotal_amount), 0);
+      const desc = sales.reduce((s, x) => s + num(x.discount_amount), 0);
+      const fin = sales.reduce((s, x) => s + num(x.total_amount), 0);
+      return sheetReport(id, 'Análise de descontos', range.label, `
+        <div class="rep-summary">
+          ${repRow('VENDAS NO PERÍODO', '', sales.length)}
+          ${repRow('VENDAS COM DESCONTO', '', withD.length + (sales.length ? ' (' + (withD.length / sales.length * 100).toFixed(2).replace('.', ',') + '%)' : ''))}
+          ${repRow('VALOR TOTAL', '', money(sub))}
+          <div class="rep-row"><div class="rep-row-main"><div class="rep-row-name red">VALOR DESCONTOS</div></div><div class="rep-row-value red">- ${money(desc)}${sub ? ' (' + (desc / sub * 100).toFixed(2).replace('.', ',') + '%)' : ''}</div></div>
+          ${repRow('VALOR FINAL', '', '+ ' + money(fin))}
+        </div>`, per);
+    }
+    if (id === 'vendas-categoria') {
+      const groups = { 'SERVIÇOS': {}, 'PRODUTOS': {}, 'PACOTES': {} };
+      const catName = (listName, catId) => refName(listName, catId) === '—' ? 'Outros' : refName(listName, catId);
+      items.forEach(i => {
+        if (i.item_type === 'service') { const s = (S.ref.services || []).find(x => x.id === i.service_id) || (S.ref.services || []).find(x => x.name === i.description);
+          const k = s ? catName('serviceCategories', s.category_id) : 'Outros'; groups['SERVIÇOS'][k] = (groups['SERVIÇOS'][k] || 0) + num(i.line_total); }
+        else if (i.item_type === 'product') { const p = (S.ref.products || []).find(x => x.id === i.product_id) || (S.ref.products || []).find(x => x.name === i.description);
+          const k = p ? catName('productCategories', p.category_id) : 'Outros'; groups['PRODUTOS'][k] = (groups['PRODUTOS'][k] || 0) + num(i.line_total); }
+        else if (i.item_type === 'package' || i.item_type === 'package_credit') { groups['PACOTES'][i.description] = (groups['PACOTES'][i.description] || 0) + num(i.line_total); }
+      });
+      const body = Object.entries(groups).map(([g, map]) => {
+        const tot = Object.values(map).reduce((a, b) => a + b, 0);
+        if (!tot) return '';
+        return `<div class="rep-group-head"><span>${g}</span><b>${money(tot)}</b></div>` +
+          Object.entries(map).sort((a, b) => b[1] - a[1]).map(([k, v]) =>
+            `<div class="rep-row"><div class="rep-row-main"><div class="rep-row-name">${esc(k)}</div><div class="rep-row-sub">${(v / tot * 100).toFixed(2).replace('.', ',')}%</div></div><div class="rep-row-value">${money(v)}</div></div>`).join('');
+      }).join('');
+      return sheetReport(id, 'Vendas por categoria', range.label, body || emptyRep('Sem vendas no período.'), per);
+    }
+    const typeFilter = { 'vendas-servico': 'service', 'vendas-produto': 'product', 'vendas-pacote': 'package' }[id];
     const by = {};
-    sales.forEach(s => (s.sale_items || []).forEach(i => {
-      const k = id === 'vendas-profissional'
-        ? refName('professionals', i.professional_id) : i.description;
-      by[k] = by[k] || { q: 0, v: 0 }; by[k].q += 1; by[k].v += num(i.line_total);
-    }));
-    return reportTable(id === 'vendas-profissional' ? 'Vendas por profissional' : 'Vendas por serviço/produto/pacote',
-      ['Nome', 'Itens', 'Valor'], Object.entries(by).sort((a, b) => b[1].v - a[1].v)
-        .map(([k, v]) => [k, v.q, money(v.v)]), [1, 2]);
+    items.forEach(i => {
+      let k;
+      if (id === 'vendas-profissional') k = refName('professionals', i.professional_id);
+      else { if (i.item_type !== typeFilter) return; k = i.description; }
+      by[k] = by[k] || { n: new Set(), v: 0 }; by[k].n.add(i.sale_id); by[k].v += num(i.line_total);
+    });
+    const list = Object.entries(by).sort((a, b) => b[1].v - a[1].v);
+    const tot = list.reduce((s, x) => s + x[1].v, 0);
+    const titles = { 'vendas-profissional': 'Vendas por profissional', 'vendas-servico': 'Vendas por serviço', 'vendas-pacote': 'Vendas por pacote', 'vendas-produto': 'Vendas por produto' };
+    return sheetReport(id, titles[id], range.label, totalCard(tot) +
+      (list.length ? list.map(([k, v]) => repRow(k, 'Participou em ' + v.n.size, money(v.v), v.v > 0)).join('') : emptyRep('Sem vendas no período.')), per);
   }
-  if (id === 'agenda-status') {
-    const appts = await q(sb.from('appointments').select('status,professional_id')
-      .eq('unit_id', u).is('deleted_at', null).limit(5000));
+  /* ----- Mais ----- */
+  if (id === 'ocupacao') {
+    const appts = await q(sb.from('appointments').select('starts_at').eq('unit_id', u)
+      .is('deleted_at', null).neq('status', 'cancelled').gte('starts_at', range.from).lte('starts_at', range.to).limit(5000));
+    const days = ['seg.', 'ter.', 'qua.', 'qui.', 'sex.', 'sáb.', 'dom.'];
+    const hours = []; for (let h = 8; h <= 20; h++) hours.push(h);
+    const grid = {}; let max = 0;
+    const wdCount = {}, hrCount = {}, combo = {};
+    appts.forEach(a => { const d = new Date(a.starts_at); const wd = (d.getDay() + 6) % 7, hr = d.getHours();
+      const k = wd + '-' + hr; grid[k] = (grid[k] || 0) + 1; if (grid[k] > max) max = grid[k];
+      wdCount[wd] = (wdCount[wd] || 0) + 1; hrCount[hr] = (hrCount[hr] || 0) + 1; combo[k] = grid[k]; });
+    const cell = (wd, hr) => { const v = grid[wd + '-' + hr] || 0; const lvl = v === 0 ? 0 : Math.max(1, Math.round(v / Math.max(max, 1) * 5));
+      return `<td class="hm hm${lvl}">${v || ''}</td>`; };
+    const heat = `<div class="table-wrap"><table class="heatmap"><thead><tr><th></th>${hours.map(h => `<th>${h}h</th>`).join('')}</tr></thead>
+      <tbody>${days.map((d, wd) => `<tr><th>${d}</th>${hours.map(h => cell(wd, h)).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="hm-legend">0 ${[0, 1, 2, 3, 4, 5].map(l => `<span class="hm hm${l} hm-sq"></span>`).join('')} ${max}</div>`;
+    const top = obj => Object.entries(obj).sort((a, b) => b[1] - a[1])[0];
+    const low = obj => Object.entries(obj).sort((a, b) => a[1] - b[1])[0];
+    const tw = top(wdCount), th = top(hrCount), tc = top(combo), lw = low(wdCount), lh = low(hrCount), lc = low(combo);
+    const comboLabel = k => { const [wd, hr] = k.split('-'); return days[Number(wd)] + ' ' + String(hr).padStart(2, '0') + ':00 - ' + String(Number(hr) + 1).padStart(2, '0') + ':00'; };
+    const summary = `<div class="rep-summary">
+      ${repRow('TOTAL', '', appts.length)}
+      ${tw ? repRow('Dia mais cheio', '', days[tw[0]] + ' (' + tw[1] + ')') : ''}
+      ${th ? repRow('Horário mais cheio', '', String(th[0]).padStart(2, '0') + ':00 - ' + String(Number(th[0]) + 1).padStart(2, '0') + ':00 (' + th[1] + ')') : ''}
+      ${tc ? repRow('Dia e horário mais cheios', '', comboLabel(tc[0]) + ' (' + tc[1] + ')') : ''}
+      ${lw ? repRow('Dia menos cheio', '', days[lw[0]] + ' (' + lw[1] + ')') : ''}
+      ${lh ? repRow('Horário menos cheio', '', String(lh[0]).padStart(2, '0') + ':00 - ' + String(Number(lh[0]) + 1).padStart(2, '0') + ':00 (' + lh[1] + ')') : ''}
+      ${lc ? repRow('Dia e horário menos cheios', '', comboLabel(lc[0]) + ' (' + lc[1] + ')') : ''}</div>`;
+    return sheetReport(id, 'Ocupação da agenda', range.label, `<p class="muted">Ocupação da agenda por dia da semana e horário para o período.</p>` + heat + summary, per);
+  }
+  if (id.startsWith('rank-')) {
+    const sales = await salesInRange(range.from, range.to);
+    if (id === 'rank-clientes') {
+      const by = {};
+      sales.forEach(s => { const k = (s.clients && s.clients.name) || '—'; by[k] = by[k] || { n: 0, v: 0, phone: '' }; by[k].n += 1; by[k].v += num(s.total_amount); });
+      const list = Object.entries(by).sort((a, b) => b[1].v - a[1].v).slice(0, 10);
+      return sheetReport(id, 'Top 10 clientes', range.label, list.length ? list.map(([k, v], i) =>
+        `<div class="rep-row"><div class="rank-pos">${i + 1}º</div><div class="rep-row-main"><div class="rep-row-name">${esc(k)}</div><div class="rep-row-sub">Frequência ${v.n}x</div></div><div class="rep-row-value">Total de ${money(v.v)}</div></div>`).join('')
+        : emptyRep('Sem vendas no período.'), per);
+    }
+    const typeFilter = { 'rank-servicos': 'service', 'rank-pacotes': 'package', 'rank-produtos': 'product' }[id];
     const by = {};
-    appts.forEach(a => { const k = refName('professionals', a.professional_id) + ' · ' + (APPT_STATUS[a.status] || a.status);
-      by[k] = (by[k] || 0) + 1; });
-    return reportTable('Agendamentos por status/profissional', ['Profissional · Status', 'Quantidade'],
-      Object.entries(by).map(([k, v]) => [k, v]), [1]);
-  }
-  if (id === 'estoque') {
-    const rows = await q(sb.from('stock_position').select('*').eq('unit_id', u).order('name'));
-    return reportTable('Estoque/Produtos', ['Produto', 'Estoque', 'Mínimo', 'Custo', 'Venda', 'Situação'],
-      rows.map(r => [r.name, r.stock_quantity, r.minimum_stock, money(r.cost_price),
-        money(r.sale_price), { ok: 'OK', low: 'Baixo', zero: 'Zerado', negative: 'Negativo' }[r.stock_status]]), [1, 2, 3, 4]);
-  }
-  if (id === 'rel-comissoes') {
-    const rows = await q(sb.from('commission_summary').select('*').eq('unit_id', u)
-      .order('month_start', { ascending: false }));
-    return reportTable('Comissões', ['Mês', 'Profissional', 'Status', 'Base', 'Comissão'],
-      rows.map(r => [fmtDate(r.month_start), refName('professionals', r.professional_id),
-        COMMISSION_STATUS[r.status] || r.status, money(r.base_total), money(r.commission_total)]), [3, 4]);
+    sales.forEach(s => (s.sale_items || []).forEach(i => { if (i.item_type !== typeFilter) return;
+      by[i.description] = (by[i.description] || 0) + num(i.quantity || 1); }));
+    const list = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const segs = list.map(([k, v], i) => ({ label: k, value: v, count: v, color: REPORT_PALETTE[i % REPORT_PALETTE.length] }));
+    const titles = { 'rank-servicos': 'Top 10 serviços', 'rank-pacotes': 'Top 10 pacotes', 'rank-produtos': 'Top 10 produtos' };
+    return sheetReport(id, titles[id], range.label, list.length ? donutBlock(segs, true) : emptyRep('Sem vendas no período.'), per);
   }
 }
 
