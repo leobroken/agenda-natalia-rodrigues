@@ -253,3 +253,13 @@ html[data-theme="light"] input,html[data-theme="light"] select,html[data-theme="
   display:flex;align-items:center;justify-content:center;font-size:11px;color:#1a1407}
 html[data-theme="light"] .theme-toggle .knob{left:26px}
 .auth-theme{position:fixed;top:12px;right:12px;z-index:5}
+html[data-theme="light"] .appt{color:var(--text)}
+html[data-theme="light"] .appt.st-confirmed,html[data-theme="light"] .appt.sale-completed{background:#dcf2e3;border-color:#2e9e5b}
+html[data-theme="light"] .appt.st-completed{background:#ddeaf5;border-color:#4a90c2}
+html[data-theme="light"] .appt.st-cancelled,html[data-theme="light"] .appt.st-no_show{background:#f7e0de;border-color:#c96a64}
+html[data-theme="light"] .appt.st-requested,html[data-theme="light"] .appt.sale-open{background:#fbeed3;border-color:#e0a53a}
+html[data-theme="light"] .appt.sale-cancelled{background:#e9e4d8;border-color:#b6ad9c}
+html[data-theme="light"] .chip.ok{color:#14663a}
+html[data-theme="light"] .chip.warn{color:#8a5d00}
+html[data-theme="light"] .chip.bad{color:#a02c26}
+html[data-theme="light"] .notice.ok{background:#e2f4e8;color:#14663a}
